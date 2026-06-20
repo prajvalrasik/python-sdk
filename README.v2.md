@@ -2119,18 +2119,60 @@ server_params = StdioServerParameters(
 )
 
 
+def select_model(params: types.CreateMessageRequestParams) -> str:
+    """Choose a model based on the server's optional preferences."""
+    if params.model_preferences:
+        for hint in params.model_preferences.hints or []:
+            if hint.name:
+                return hint.name
+
+    return "gpt-4.1-mini"
+
+
+async def call_llm(
+    messages: list[types.SamplingMessage],
+    *,
+    model: str,
+    system_prompt: str | None,
+    include_context: types.IncludeContext | None,
+) -> str:
+    """Replace this with a call to your LLM provider or local model."""
+    prompt_parts: list[str] = []
+    if system_prompt:
+        prompt_parts.append(f"System: {system_prompt}")
+
+    for message in messages:
+        if isinstance(message.content, types.TextContent):
+            prompt_parts.append(f"{message.role}: {message.content.text}")
+
+    if include_context:
+        prompt_parts.append(f"Requested MCP context: {include_context}")
+
+    return f"Model {model} received: {' | '.join(prompt_parts)}"
+
+
 # Optional: create a sampling callback
 async def handle_sampling_message(
     context: ClientRequestContext, params: types.CreateMessageRequestParams
 ) -> types.CreateMessageResult:
-    print(f"Sampling request: {params.messages}")
+    requested_context = params.include_context or "none"
+    model = select_model(params)
+
+    print(f"Sampling request {context.request_id}: {params.messages}")
+    if context.meta:
+        print(f"Request metadata: {context.meta}")
+
+    response_text = await call_llm(
+        params.messages,
+        model=model,
+        system_prompt=params.system_prompt,
+        include_context=requested_context,
+    )
+
     return types.CreateMessageResult(
         role="assistant",
-        content=types.TextContent(
-            type="text",
-            text="Hello, world! from model",
-        ),
-        model="gpt-3.5-turbo",
+        content=types.TextContent(type="text", text=response_text),
+        model=model,
         stop_reason="endTurn",
     )
 
